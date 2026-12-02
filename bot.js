@@ -8,12 +8,12 @@ const USER_ZIP = process.env.USER_ZIP || '';
 const SELECTED_SERVICE = process.env.SELECTED_SERVICE || 'Medicare Advantage';
 
 const DEFAULT_SERVERS = [
-  'http://gate.decodo.com:7000',
   'http://gate.decodo.com:10002',
+  'http://gate.decodo.com:7000',
   'http://gate.decodo.com:10001'
 ];
-const DEFAULT_USERNAME = 'spin2izwzw';
-const DEFAULT_PASSWORD = 'ykpdGi7v3iTf5~J3Zl';
+const DEFAULT_USERNAME = 'spjcjqkpfq';
+const DEFAULT_PASSWORD = 'fmd74wEhNbCr8=1gfE';
 
 const US_STATE_MAP = {
   al: 'alabama', ak: 'alaska', az: 'arizona', ar: 'arkansas', ca: 'california',
