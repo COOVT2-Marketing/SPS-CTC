@@ -1,11 +1,9 @@
 const { chromium } = require('playwright');
 
-const USER_STATE = process.env.USER_STATE || 'California';
-const TARGET_URL = (process.env.LANDING_PAGE_URL || 'https://www.smartplansavings.site/').replace(/\/$/, "");
-const GOOGLE_WEBHOOK_URL = process.env.GOOGLE_WEBHOOK_URL || 'https://script.google.com/macros/s/AKfycbzxpGNvKcWE4LBOHL2POcidHmVEeKIZz8bey489lGZwNM4UiK_ZCe2GbxLPRERRO_a5/exec';
-const USER_PHONE = process.env.USER_PHONE || '';
-const USER_ZIP = process.env.USER_ZIP || '';
-const SELECTED_SERVICE = process.env.SELECTED_SERVICE || 'Medicare Advantage';
+const DEFAULT_LANDING_URL = (process.env.LANDING_PAGE_URL || 'https://www.smartplansavings.site/').replace(/\/$/, '');
+const DEFAULT_WEBHOOK_URL =
+  process.env.GOOGLE_WEBHOOK_URL ||
+  'https://script.google.com/macros/s/AKfycbzxpGNvKcWE4LBOHL2POcidHmVEeKIZz8bey489lGZwNM4UiK_ZCe2GbxLPRERRO_a5/exec';
 
 const DEFAULT_SERVERS = [
   'http://gate.decodo.com:10002',
@@ -34,7 +32,7 @@ const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
 function normalizeStateName(rawState) {
   if (!rawState) return '';
-  const cleaned = rawState.toLowerCase().trim().replace(/^us_/, '').replace(/\s+/g, '_');
+  const cleaned = String(rawState).toLowerCase().trim().replace(/^us_/, '').replace(/\s+/g, '_');
   return US_STATE_MAP[cleaned] || cleaned;
 }
 
@@ -53,7 +51,7 @@ function buildAuthCandidates(baseUsername, state) {
 }
 
 function getCandidateServers(envServer) {
-  const cleaned = (envServer || '').trim().replace(/^["']|["']$/g, '');
+  const cleaned = String(envServer || '').trim().replace(/^["']|["']$/g, '');
   const list = [];
 
   if (cleaned.length > 5) {
@@ -117,7 +115,14 @@ async function openPageWithFallback(page, candidateUrls) {
   return { ok: false, status: 0, url: page.url() };
 }
 
-(async () => {
+async function runBot(input = {}) {
+  const USER_STATE = input.user_state || input.USER_STATE || process.env.USER_STATE || 'California';
+  const TARGET_URL = String(input.landing_page_url || input.LANDING_PAGE_URL || DEFAULT_LANDING_URL).replace(/\/$/, '');
+  const GOOGLE_WEBHOOK_URL = input.google_webhook_url || input.GOOGLE_WEBHOOK_URL || DEFAULT_WEBHOOK_URL;
+  const USER_PHONE = input.user_phone || input.phone || input.USER_PHONE || '';
+  const USER_ZIP = input.zip_code || input.zip || input.USER_ZIP || '';
+  const SELECTED_SERVICE = input.selected_service || input.service || input.SELECTED_SERVICE || 'Medicare Advantage';
+
   const envServer = process.env.PROXY_SERVER || '';
   const envUser = (process.env.PROXY_USERNAME || '').trim().replace(/^["']|["']$/g, '');
   const envPass = (process.env.PROXY_PASSWORD || '').trim().replace(/^["']|["']$/g, '');
@@ -145,12 +150,15 @@ async function openPageWithFallback(page, candidateUrls) {
       console.log(`[PROXY CONFIG]: Routing through ${proxyHost} | Session: ${sessionUser}`);
 
       browser = await chromium.launch({
-        headless: false,
+        headless: true,
         args: [
+          '--headless=new',
           '--disable-blink-features=AutomationControlled',
           '--no-sandbox',
           '--disable-setuid-sandbox',
-          '--disable-dev-shm-usage'
+          '--disable-dev-shm-usage',
+          '--disable-gpu',
+          '--no-zygote'
         ],
         proxy: {
           server: proxyHost,
@@ -207,9 +215,8 @@ async function openPageWithFallback(page, candidateUrls) {
   }
 
   if (!browser || !page || !loadedResult.ok) {
-    console.error(`❌ All proxy gates/auth formats failed to load ${TARGET_URL}. Final URL: ${loadedResult.url || 'about:blank'}`);
     if (browser) await browser.close().catch(() => {});
-    process.exit(1);
+    throw new Error(`All proxy gates/auth formats failed to load ${TARGET_URL}. Final URL: ${loadedResult.url || 'about:blank'}`);
   }
 
   const startTime = Date.now();
@@ -334,11 +341,18 @@ async function openPageWithFallback(page, candidateUrls) {
       console.log("❌ [WEBHOOK FAILED]:", webhookErr.toString());
     }
 
-    await delay(3000);
-
-  } catch (error) {
-    console.error("Execution Error:", error.message);
+    await delay(2000);
+    return payload;
   } finally {
     await browser.close().catch(() => {});
   }
-})();
+}
+
+if (require.main === module) {
+  runBot().catch((err) => {
+    console.error("Execution Error:", err.message);
+    process.exit(1);
+  });
+}
+
+module.exports = { runBot };
