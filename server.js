@@ -5,6 +5,17 @@ const { runBot } = require('./bot');
 const app = express();
 app.use(express.json());
 
+// Allow cross-origin requests from landing page / webhooks
+app.use((req, res, next) => {
+  res.header('Access-Control-Allow-Origin', '*');
+  res.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-webhook-secret');
+  if (req.method === 'OPTIONS') {
+    return res.sendStatus(204);
+  }
+  next();
+});
+
 const PORT = Number(process.env.PORT) || 3000;
 const MAX_CONCURRENT = Math.max(1, Number(process.env.MAX_CONCURRENT) || 2);
 const WEBHOOK_SECRET = (process.env.WEBHOOK_SECRET || '').trim();
@@ -61,27 +72,36 @@ app.get('/health', (_req, res) => {
   });
 });
 
-app.post('/run-ctc', async (req, res) => {
+app.post('/run-ctc', (req, res) => {
   if (!isAuthorized(req)) {
     return res.status(401).json({ ok: false, error: 'Unauthorized' });
   }
 
   const body = req.body || {};
+  const payload = body.client_payload || body;
+
   const jobPayload = {
-    user_state: body.user_state || body.state || 'California',
-    user_phone: body.user_phone || body.phone || '',
-    zip_code: body.zip_code || body.zip || '',
-    selected_service: body.selected_service || body.service || 'Medicare Advantage',
-    landing_page_url: body.landing_page_url,
-    google_webhook_url: body.google_webhook_url
+    user_state: payload.user_state || payload.state || 'California',
+    user_phone: payload.user_phone || payload.phone || '',
+    zip_code: payload.zip_code || payload.zip || '',
+    selected_service: payload.selected_service || payload.service || 'Medicare Advantage',
+    landing_page_url: payload.landing_page_url,
+    google_webhook_url: payload.google_webhook_url
   };
 
-  try {
-    const data = await enqueueJob(jobPayload);
-    return res.status(200).json(data);
-  } catch (err) {
-    return res.status(500).json({ ok: false, error: err.message });
-  }
+  console.log('[WEBHOOK RECEIVED /run-ctc]:', JSON.stringify(jobPayload));
+
+  // Background queue mein daal kar turant 202 bhejo
+  enqueueJob(jobPayload).catch((err) => {
+    console.error('[BACKGROUND BOT ERROR]:', err.message);
+  });
+
+  return res.status(202).json({
+    ok: true,
+    queued: true,
+    active: activeCount,
+    pending: queue.length
+  });
 });
 
 app.listen(PORT, () => {
